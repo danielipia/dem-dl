@@ -2,7 +2,10 @@ import numpy as np
 import aiapy.calibrate
 import scipy.optimize
 from aiapy.calibrate import register, update_pointing, degradation, estimate_error
-from aiapy.calibrate.utils import get_pointing_table, get_correction_table, get_error_table
+try:
+    from aiapy.calibrate.utils import get_pointing_table, get_correction_table, get_error_table
+except ImportError:  # aiapy < 0.12
+    from aiapy.calibrate.util import get_pointing_table, get_correction_table, get_error_table
 from aiapy.psf import deconvolve, psf
 from xrtpy.image_correction import remove_lightleak
 from xrtpy.image_correction import deconvolve as xrt_deconvolve
@@ -23,7 +26,6 @@ import highspy
 import multiprocessing
 import argparse
 import sys
-import os
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 try:
     import gurobipy as gp
@@ -448,7 +450,6 @@ def solveElasticNet(t):
     except:
         return None
 
-
 def solveLBFGS(t):
     """
     Solve via L-BFGS with barrier loss:
@@ -541,10 +542,10 @@ _solvers = {
     "qp_fit": solveQPWithFit,
     "lasso": solveLasso,
     "elasticnet": solveElasticNet,
-    "lbfgs": solveLBFGS     
+    "lbfgs": solveLBFGS,
 }
 
-def invertDEMCube(AIACube, AIAErrors, RData, args):
+def invertDEMCube(AIACube, AIAErrors, RData, args, return_tol_level=False):
     """
     Given:
     - AIACube: CxHxW cube of AIA data
@@ -564,6 +565,11 @@ def invertDEMCube(AIACube, AIAErrors, RData, args):
     # get shapes
     C, H, W = AIACube.shape
     DEMC = np.nan * np.ones((R.shape[1], H, W))
+    # Which tolerance a pixel was finally solved at, as a multiple of args.tolfac.
+    # 0 = never solved (DEM stays NaN), 1 = solved at the tight band, 3 / 5 = only
+    # solved after relaxation. A pixel solved at 5 satisfied a much weaker constraint
+    # than one solved at 1, and the DEM alone does not show that.
+    tolLevel = np.zeros((H, W), dtype=np.uint8)
 
     # total matrix is R (nObs x nLogTBins) @ B (nLogTBins x nBasis)
     D = R@B
@@ -624,26 +630,39 @@ def invertDEMCube(AIACube, AIAErrors, RData, args):
         resultsInvalid, resultsInvalid2 = [], []
 
     toc = time.time()
-    print("BP took %.2f" % (toc-tic))
+    bp_elapsed = toc - tic
+    total_pixels = H * W
+    n_cores = doParallel if doParallel > 0 else multiprocessing.cpu_count()
+    print("BP took %.2f" % bp_elapsed)
+    print(f"SPEED (wall-clock, {n_cores} cores): {total_pixels:,} px in {bp_elapsed:.2f}s  |  {total_pixels / bp_elapsed:,.0f} px/s  |  {bp_elapsed / total_pixels * 1e6:.3f} us/px")
+    print(f"SPEED (single-core equivalent):      {bp_elapsed * n_cores / total_pixels * 1e6:.3f} us/px  |  {total_pixels / (bp_elapsed * n_cores):,.0f} px/s per core")
 
     # load the data in 
     tic = time.time()
     for ii, (i, j) in enumerate(inds):
         if results[ii] is not None:
             DEMC[:,i,j] = B@results[ii]
+            tolLevel[i,j] = 1
 
     for ii in range(len(resultsInvalid)):
         if resultsInvalid[ii] is not None:
             i, j = inds[invalid[ii]]
             DEMC[:,i,j] = B@resultsInvalid[ii]
+            tolLevel[i,j] = 3
 
     for ii in range(len(resultsInvalid2)):
         if resultsInvalid2[ii] is not None:
             i, j = inds[invalid2[ii]]
             DEMC[:,i,j] = B@resultsInvalid2[ii]
+            tolLevel[i,j] = 5
 
     toc = time.time()
     print("Repacking took %.2f" % (toc-tic))
+    for lvl, label in ((0, "unsolved (NaN)"), (1, "tight"), (3, "relaxed 3x"), (5, "relaxed 5x")):
+        n = int((tolLevel == lvl).sum())
+        print("  tolerance level %d (%-14s): %8d px  %5.2f%%" % (lvl, label, n, 100.0*n/(H*W)))
+    if return_tol_level:
+        return DEMC, tolLevel
     return DEMC
 
 
@@ -727,7 +746,7 @@ def parseArgs():
     parser.add_argument("--xrt", default=False, action="store_true", help="scan for XRT data and use it if possible")
     parser.add_argument("--extendto8", default=False, action="store_true", help="extend logT bins up to 8.0 with zero response (effectively AIA-only for extended bins)")
     parser.add_argument("--zerochill", default=False, action="store_true", help="don't do successive relaxations of the tolerances")
-    parser.add_argument("--corr_table", default="aia_corr.csv", help="correction table to use for degradation factors (csv is better)")
+    parser.add_argument("--corr_table", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "aia_corr.csv"), help="correction table to use for degradation factors (csv is better)")
     parser.add_argument("--pointing_file", default="", help="cached pointing table file (ecsv format). if provided, filters this instead of querying jsoc")
 
     parser.add_argument("--visTarget", default="", help="visualizaton target")
@@ -737,7 +756,8 @@ def parseArgs():
     parser.add_argument("--errorfn", default="photon", help="error estimation function (photon, full)")
     # We constrain the problem to [meas - tolfac*error(meas), meas + tolfac*error(meas)]
     parser.add_argument("--tolfac", default=1.4, type=float, help="how much to multiply the error by to produce constraints")
-    parser.add_argument("--deconvolve", default=False, action="store_true", help="whether to deconvolve the AIA data first")
+    parser.add_argument("--deconvolve", default="none", type=str, nargs="?", const="aiapy", choices=["none", "aiapy", "hofmeister"],
+                        help="deconvolution method: none, aiapy (built-in PSF), or hofmeister (BID GPU); bare --deconvolve = aiapy")
 
     # The Mark Cheung version reports also using a basis function with
     # alpha=0.6. I've found that in some cases, this has a lot of contamination
@@ -753,6 +773,7 @@ def parseArgs():
     parser.add_argument("--fitqpscale", default=1, type=float, help="Scale of quadratic function for QP")
     parser.add_argument("--fitlinearalpha", default=1, type=float, help="Lasso/Elastic Net regularization strength")
     parser.add_argument("--fitlinearl1ratio", default=0.5, type=float, help="Elastic Net L1 Ratio")
+
     # LBFGS arguments
     parser.add_argument("--lbfgs_normalize", default=False, action="store_true", help="divide D and meas by noise sigma before L-BFGS (chi-square rescaling)")
     parser.add_argument("--lbfgs_l1",    default=1.0,    type=float, help="L1 regularization weight for solveLBFGS_torch (promotes sparsity in the DEM)")
@@ -760,11 +781,11 @@ def parseArgs():
     parser.add_argument("--lbfgs_l2",    default=0.0,    type=float, help="L2 regularization weight for solveLBFGS_torch (smooths the DEM; 0 = disabled)")
     parser.add_argument("--lbfgs_fit",   default=0.0,    type=float, help="Fit term weight for solveLBFGS_torch (chi-square goodness of fit; 0 = constraints only)")
     parser.add_argument("--lbfgs_steps", default=5000,    type=int,   help="Max L-BFGS iterations per pixel for solveLBFGS_torch")
+
     # Subsample arugments
     parser.add_argument("--decimate", type=int, default=1, help="decimation factor")
     parser.add_argument("--crop", default="", help="crop (sy,sx,h,w)")
     parser.add_argument("--parallel", type=int, default=-1, help="parallel (0 = none, -1 = number of cores, >0 = user specified)")
-   
     return parser.parse_args()
 
 
@@ -841,7 +862,7 @@ if __name__ == "__main__":
         # fallback to jsoc query (current behavior)
         pointing_table = get_pointing_table("JSOC", time_range=(AIAMaps[0].date - 12 * u.h, AIAMaps[0].date + 12 * u.h))
 
-    if args.deconvolve:
+    if args.deconvolve == "aiapy":
         AIAMaps = [update_pointing(m, pointing_table=pointing_table) for m in AIAMaps]
         AIAMapsN = []
         for i in range(len(AIAMaps)):
@@ -849,6 +870,21 @@ if __name__ == "__main__":
             cpsf = psf(wavelengths[i]*u.angstrom)
             print("Deconvolving %d" % i)
             AIAMapsN.append(deconvolve(AIAMaps[i], psf=cpsf))
+        AIAMaps = AIAMapsN
+        AIAMaps = [register(m) for m in AIAMaps]
+    elif args.deconvolve == "hofmeister":
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'hofmeister_psf'))
+        from deconvolve_image import deconvolve_bid
+        PSF_DIR = os.path.join(os.path.dirname(__file__), 'hofmeister_psf')
+        AIAMaps = [update_pointing(m, pointing_table=pointing_table) for m in AIAMaps]
+        AIAMapsN = []
+        for i in range(len(AIAMaps)):
+            wl = wavelengths[i]
+            print(f"Hofmeister deconvolution: loading PSF for {wl}A")
+            psf_data = fits.getdata(os.path.join(PSF_DIR, f'psf_aia_{wl}.fits')).astype(np.float32)
+            print(f"Hofmeister deconvolution: deconvolving channel {i} ({wl}A)")
+            decon_data = deconvolve_bid(AIAMaps[i].data.astype(np.float32), psf_data, use_gpu=False, large_psf=True)
+            AIAMapsN.append(sunpy.map.Map(decon_data, AIAMaps[i].meta))
         AIAMaps = AIAMapsN
         AIAMaps = [register(m) for m in AIAMaps]
     else:
@@ -1078,7 +1114,7 @@ if __name__ == "__main__":
 
     print("Running DEM inversion")
     tic = time.time()
-    DEMCube = invertDEMCube(AIACube / scaleFactor, AIAErrors / scaleFactor, RData, args)
+    DEMCube, tolLevel = invertDEMCube(AIACube / scaleFactor, AIAErrors / scaleFactor, RData, args, return_tol_level=True)
     toc = time.time()
     print("Finished in %.1f seconds" % (toc-tic))
 
@@ -1115,6 +1151,7 @@ if __name__ == "__main__":
             print("noisy run detected: saving DEM only (dropping AIA and AIAErrors)")
             np.savez(args.target,
                 DEMCube=DEMCubeEncode, DEMCubeShape=DEMCubeShape,
+                tolLevel=tolLevel,
                 logT=logT, scaleFactor=scaleFactor)
         else:
                 # save original AIA (before noise), not the noisy version
@@ -1131,8 +1168,9 @@ if __name__ == "__main__":
                 AIACubeEncode = aia_compressor.encode(AIACubeSave.astype(np.float32))
                 AIAErrorsEncode = aia_compressor.encode(AIAErrorsSave.astype(np.float32))
                 
-                np.savez(args.target, 
-                    DEMCube=DEMCubeEncode, DEMCubeShape=DEMCubeShape, 
+                np.savez(args.target,
+                    DEMCube=DEMCubeEncode, DEMCubeShape=DEMCubeShape,
+                    tolLevel=tolLevel,
                     AIACube=AIACubeEncode, AIAErrors=AIAErrorsEncode, AIACubeShape=AIACubeShape,
                     logT=logT, scaleFactor=scaleFactor)
             
