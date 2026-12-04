@@ -25,10 +25,14 @@ units of 1e26 cm⁻⁵ per bin, resynthesis errors in DN/s. Lower is better.
 | `checkpoints/BP_3_W224_2.0M.pth`  | BP   | `FreqClassNonReLUW224` | 2.04M  | 140/140 | 0.834 | 0.096 | 13.4% | 0.125 |  7.56 |
 | `checkpoints/BP_4_W400_4.3M.pth`  | BP   | `FreqClassNonReLUW400` | 4.35M  | 137/140 | 0.710 | 0.092 | 13.1% | 0.114 |  6.05 |
 | `checkpoints/BP_5_Wide_10.1M.pth` | BP   | `FreqClassNonReLUWide` | 10.13M | 132/140 | 0.623 | 0.091 | 12.9% | 0.113 |  5.07 |
+| `checkpoints/BP_6_W1280_25.2M.pth` | BP   | `FreqClassNonReLUW1280` | 25.17M | 132/140 | 0.670 | 0.090 | 12.9% | 0.111 |  4.98 |
 | `checkpoints/EN_1_base_1.05M.pth` | ENet | `FreqClassNonReLU`     | 1.05M  | 127/140 | 0.564 | 0.188 | 18.0% | 0.121 | 23.86 |
 | `checkpoints/EN_2_Wide_10.1M.pth` | ENet | `FreqClassNonReLUWide` | 10.13M | 125/140 | 0.483 | 0.156 | 12.6% | 0.112 | 12.86 |
 
-**BP_5_Wide** and **EN_2_Wide** are the models used in the paper. Exact
+**BP_5_Wide** and **EN_2_Wide** are the models used in the paper. **BP_6_W1280**
+is the largest width trained (25.17M, added 2026-12-04); it is not a paper model --
+past Wide the width sweep has flattened, and it improves resynthesis RMSE and W1
+slightly while DEM RMSE goes the other way. Exact
 values plus provenance (source training run, data, loss, bin range) are in
 `models.json` and also inside every checkpoint.
 
@@ -110,7 +114,7 @@ square root or normalize them yourself. Input must be `[B, 6, H, W]` float:
 |---|---|
 | `models.py` | standalone model definitions (torch only), `load_model`, `dem_bin_edges` |
 | `predict.py` | inference on a FITS folder or a `.npy` cube; DEM, optional quantiles, resynthesis |
-| `checkpoints/` | the 7 models (weights + metadata; optimizer state removed) |
+| `checkpoints/` | the 8 models (weights + metadata; optimizer state removed) |
 | `models.json` | index of the checkpoints with provenance and test metrics |
 | `RData.npz` | AIA temperature response `R` `[6, 18]` (scale by 1e26) and `logT` `[18]` |
 | `aia_corr.csv` | AIA degradation correction table |

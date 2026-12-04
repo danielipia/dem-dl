@@ -9,6 +9,10 @@ figure, named after its LaTeX label. Copied from `demdemo` on 2026-11-06.
 | `fig_interp_linear_probe/` | `fig:interp_linear_probe` | `interp_linear_probe_crossdisk.pdf` | `compute_probes.py` (GPU) → `plot.py` |
 | `fig_interp_head_scaling/` | `fig:interp_head_scaling` | `interp_head_weights_scaling.pdf` | `plot.py` (CPU, reads checkpoints directly) |
 
+`plot.py --w1280` additionally writes `interp_head_weights_scaling_w1280.pdf`, the same
+figure with the 25.17M-parameter W1280 checkpoint appended as a sixth panel (not in the
+paper, whose model-size curve stops at Wide).
+
 `matplotconfig.py` is the shared ApJ plot style (needs `scienceplots`).
 
 ## fig:interp_pc1 — activation PC1 across layers
@@ -31,6 +35,9 @@ figure, named after its LaTeX label. Copied from `demdemo` on 2026-11-06.
 
 `plot.py` loads `student_package/checkpoints/BP_*.pth`, the five width-scaling BP models (W72, W128, W224, W400,
 Wide), takes PCA of the 18 regression-head weight rows, and plots PC1 vs PC2 coloured by log T.
+`--w1280` adds W1280 (25.17M) as a sixth panel: PC1 keeps falling (60 → 55 → 54 → 46 → 49
+→ 43%) while PC2 keeps rising (9 → 9 → 11 → 12 → 15 → 19%), and its trace is the largest
+and cleanest loop of the six.
 
 ## Inputs (copied, minimal)
 
@@ -58,4 +65,5 @@ Plots are written to `interpretability/figures/`:
 launchfaster python3 interpretability/fig_interp_pc1/plot.py
 launchfaster python3 interpretability/fig_interp_linear_probe/plot.py
 launchfaster python3 interpretability/fig_interp_head_scaling/plot.py
+launchfaster python3 interpretability/fig_interp_head_scaling/plot.py --w1280
 ```

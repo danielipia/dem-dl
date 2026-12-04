@@ -125,6 +125,31 @@
     }
   },
   {
+    "file": "checkpoints/BP_6_W1280_25.2M.pth",
+    "label": "DEMNet-BP W1280 (25.17M)",
+    "reference_solver": "Basis Pursuit (LP)",
+    "model_name": "FreqClassNonReLUW1280",
+    "n_params": 25174554,
+    "n_bins": 128,
+    "dem_bin_spacing": "sqrt",
+    "dem_vmin": 0.0,
+    "dem_vmax": 6500.0,
+    "epoch": 132,
+    "epochs_total": 140,
+    "val_loss": 0.08034482598304749,
+    "training_data": "bp_AIA_hofdeconv_full_DS",
+    "loss": "RegressionClassificationResynthLoss",
+    "source_run": "FreqClassNonReLUW1280-RegressionClassificationResynthLoss_bp_hof_resynth_w1280_bp_AIA_hofdeconv_full_ddp_sqrtbins_ebsize64_20261019_165545",
+    "test_metrics_full_disk": {
+      "dem_rmse": 0.6699790911702629,
+      "dem_mae": 0.09047782576116888,
+      "em_rel_err_pct": 12.949912356685875,
+      "w1_dex": 0.11126927231235725,
+      "resynth_rmse_dn_s": 4.9796957124769685,
+      "resynth_rel_err_pct": 1.6339357359452416
+    }
+  },
+  {
     "file": "checkpoints/EN_1_base_1.05M.pth",
     "label": "DEMNet-ENet base (1.05M)",
     "reference_solver": "ElasticNet",

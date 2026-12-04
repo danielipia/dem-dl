@@ -6,6 +6,11 @@ fig:interp_head_scaling -- how the regression head's temperature representation 
 with model size. One panel per point of the 5-point width scaling law, smallest to
 largest, left to right.
 
+With --w1280 the 25.17M-parameter W1280 checkpoint is appended as a sixth, largest
+panel and the output is written as interp_head_weights_scaling_w1280.{pdf,png}. That
+point is not in the paper (the paper's model-size curve stops at Wide), so the default
+run still produces exactly the 5-panel paper figure.
+
 The regression head is a 1x1 conv, so its weight matrix W has one row per output DEM bin;
 the first 18 rows are the AIA-sensitive bins at the RData log T grid. Each point in a panel
 is ONE temperature bin, placed at its (PC1, PC2) score from an SVD of W's 18 rows (rows
@@ -27,7 +32,7 @@ comparable; the explained-variance fractions are annotated per panel.
 Companion to scaling_law_horizontal.py, whose model-size panels plot error vs parameters for the same five
 checkpoints; this is the representational counterpart of that curve.
 
-Run: launchfaster python3 paperplots/apj_figures/scripts/interp_head_weights_scaling.py
+Run: launchfaster python3 interpretability/fig_interp_head_scaling/plot.py [--w1280]
 """
 
 import os
@@ -62,6 +67,7 @@ SWEEP = [
     ('W400', 'BP_4_W400_4.3M.pth'),
     ('Wide', 'BP_5_Wide_10.1M.pth'),
 ]
+W1280 = ('W1280', 'BP_6_W1280_25.2M.pth')   # appended by --w1280
 
 TEXT_COLOR = '#000000'
 FS_LABEL = 13
@@ -95,10 +101,13 @@ def head_pcs(W):
 
 
 def main():
+    with_w1280 = '--w1280' in sys.argv
+    sweep = SWEEP + [W1280] if with_w1280 else SWEEP
+    stem_name = 'interp_head_weights_scaling' + ('_w1280' if with_w1280 else '')
     logT = np.load(RDATA)['logT'][:N_AIA_BINS]
 
     panels = []
-    for label, name in SWEEP:
+    for label, name in sweep:
         W, epoch, nparam = load_head(name)
         P, evr = head_pcs(W)
         panels.append(dict(label=label, P=P, evr=evr, nparam=nparam, epoch=epoch,
@@ -117,7 +126,9 @@ def main():
     gx0, gx1, gy0, gy1 = cx - half, cx + half, cy - half, cy + half
     print(f'shared window: x {gx0:.2f}..{gx1:.2f}  y {gy0:.2f}..{gy1:.2f}')
 
-    fig, axes = plt.subplots(1, len(panels), figsize=(13.2, 3.25), sharex=True, sharey=True)
+    # same per-panel size whether there are 5 or 6 of them
+    fig_w = 13.2 * len(panels) / 5.0
+    fig, axes = plt.subplots(1, len(panels), figsize=(fig_w, 3.25), sharex=True, sharey=True)
     sc = None
     for ax, d in zip(axes, panels):
         P = d['P'][:, :2]
@@ -136,10 +147,10 @@ def main():
                 color=TEXT_COLOR)
     axes[0].set_ylabel('PC2', fontsize=FS_LABEL - 3, color=TEXT_COLOR, labelpad=1)
 
-    fig.subplots_adjust(left=0.037, right=0.995, top=0.80, bottom=0.135, wspace=0.28)
+    fig.subplots_adjust(left=0.037 * 5.0 / len(panels), right=0.995, top=0.80, bottom=0.135, wspace=0.28)
 
     os.makedirs(OUTPUT_DIR, exist_ok=True)
-    stem = os.path.join(OUTPUT_DIR, 'interp_head_weights_scaling')
+    stem = os.path.join(OUTPUT_DIR, stem_name)
     for ext in ('.pdf', '.png'):
         fig.savefig(stem + ext, dpi=300, bbox_inches='tight')
         print('saved', stem + ext)

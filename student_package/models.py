@@ -103,9 +103,14 @@ class FreqClassNonReLUWide(DEMNet):
     W0, W1 = 720, 1440
 
 
+class FreqClassNonReLUW1280(DEMNet):
+    """25.17M params (25,174,554) -- largest width trained"""
+    W0, W1 = 1280, 2560
+
+
 MODELS = {cls.__name__: cls for cls in
           [FreqClassNonReLUW72, FreqClassNonReLU, FreqClassNonReLUW224,
-           FreqClassNonReLUW400, FreqClassNonReLUWide]}
+           FreqClassNonReLUW400, FreqClassNonReLUWide, FreqClassNonReLUW1280]}
 
 
 def load_model(path, device='cpu'):
